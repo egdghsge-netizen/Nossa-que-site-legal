@@ -1,0 +1,300 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>O Mundo do Tigrinho | Tudo Sobre o Felino e o Mascote</title>
+    <!-- Dependências externas -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/preact@10.19.3/dist/preact.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/preact/hooks/dist/hooks.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/gsap@3.12.4/dist/gsap.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.158.0/build/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/zod@3.22.4/lib/index.umd.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/socket.io-client@4.7.5/dist/socket.io.min.js"></script>
+    
+    <!-- Estilos externos -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;900&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/font-awesome@4.7.0/css/font-awesome.min.css">
+
+    <!-- Config Tailwind -->
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        tiger: {
+                            orange: '#E67E22',
+                            black: '#2C3E50',
+                            white: '#ECF0F1',
+                            accent: '#F39C12'
+                        }
+                    },
+                    fontFamily: {
+                        inter: ['Inter', 'sans-serif']
+                    },
+                    animation: {
+                        'float': 'float 3s ease-in-out infinite',
+                        'pulse-slow': 'pulse 4s cubic-bezier(0.4, 0, 0.6, 1) infinite'
+                    },
+                    keyframes: {
+                        float: {
+                            '0%, 100%': { transform: 'translateY(0)' },
+                            '50%': { transform: 'translateY(-10px)' }
+                        }
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- Estilos customizados -->
+    <style type="text/tailwindcss">
+        @layer utilities {
+            .content-auto { content-visibility: auto; }
+            .text-shadow { text-shadow: 2px 2px 4px rgba(0,0,0,0.5); }
+            .text-stroke { -webkit-text-stroke: 1px #2C3E50; }
+            .scrollbar-slim { scrollbar-width: thin; }
+            .perspective { perspective: 1000px; }
+            .preserve-3d { transform-style: preserve-3d; }
+            .backface-hidden { backface-visibility: hidden; }
+        }
+
+        /* Animação de entrada para seções */
+        .section-enter {
+            opacity: 0;
+            transform: translateY(30px);
+            transition: opacity 0.8s ease, transform 0.8s ease;
+        }
+        .section-enter-active {
+            opacity: 1;
+            transform: translateY(0);
+        }
+
+        /* Estilo para o mapa Leaflet */
+        #map { height: 400px; width: 100%; border-radius: 16px; }
+
+        /* Estilo para a galeria 360° */
+        #360-gallery { height: 500px; width: 100%; position: relative; overflow: hidden; border-radius: 16px; }
+        .gallery-slide { position: absolute; top: 0; left: 0; width: 100%; height: 100%; object-fit: cover; transition: transform 0.5s ease; }
+    </style>
+</head>
+<body class="font-inter bg-tiger-white dark:bg-tiger-black text-tiger-black dark:text-tiger-white transition-colors duration-500">
+    <div id="app" class="flex flex-col min-h-screen"></div>
+
+    <script>
+        // Alias para Preact Hooks
+        const { h, useState, useEffect, useRef, useCallback, useMemo } = preactHooks;
+
+        // ------------------------------
+        // 1. SERVIÇOS: Dados, Armazenamento e WebSocket
+        // ------------------------------
+        const DataService = {
+            // Dados científicos sobre tigres
+            getScientificData: () => ({
+                taxonomy: {
+                    Reino: "Animalia",
+                    Filo: "Chordata",
+                    Classe: "Mammalia",
+                    Ordem: "Carnivora",
+                    Família: "Felidae",
+                    Gênero: "Panthera",
+                    Espécie: "Panthera tigris"
+                },
+                subspecies: [
+                    { name: "Tigre de Bengala", status: "Pouco Preocupante", population: 2603-3346 },
+                    { name: "Tigre de Amur", status: "Em Perigo", population: 500-550 },
+                    { name: "Tigre de Sumatra", status: "Criticamente em Perigo", population: 400-500 },
+                    { name: "Tigre de Indochina", status: "Em Perigo", population: 350-500 },
+                    { name: "Tigre de Malásia", status: "Criticamente em Perigo", population: 200-250 }
+                ],
+                distribution: [
+                    { name: "Índia", lat: 20.5937, lng: 78.9629, population: 2967 },
+                    { name: "Rússia", lat: 61.5240, lng: 105.3188, population: 523 },
+                    { name: "Indonésia", lat: -0.7893, lng: 113.9213, population: 679 },
+                    { name: "Tailândia", lat: 15.8700, lng: 100.9925, population: 189 },
+                    { name: "Malásia", lat: 4.2105, lng: 101.9758, population: 200 }
+                ],
+                curiosities: [
+                    "O tigre é o maior felino do mundo — pode chegar a 3,3 metros de comprimento e 306 kg de peso.",
+                    "Cada tigre tem um padrão de listras único, como uma impressão digital humana.",
+                    "Tigres podem pular até 10 metros de distância e 3 metros de altura.",
+                    "Eles são animais solitários — só se encontram para acasalar ou cuidar dos filhotes.",
+                    "Um tigre pode comer até 40 kg de carne em uma única refeição e passar dias sem comer novamente."
+                ],
+                gallery360: [
+                    "https://picsum.photos/id/1025/1920/1080", // Imagem de tigre 1
+                    "https://picsum.photos/id/1074/1920/1080", // Imagem de tigre 2
+                    "https://picsum.photos/id/169/1920/1080",  // Imagem de tigre 3
+                    "https://picsum.photos/id/237/1920/1080",  // Imagem de tigre 4
+                    "https://picsum.photos/id/433/1920/1080"   // Imagem de tigre 5
+                ],
+                quiz: [
+                    {
+                        question: "Qual é o maior felino do mundo?",
+                        options: ["Leão", "Tigre", "Jaguar", "Puma"],
+                        answer: 1
+                    },
+                    {
+                        question: "Quantas subespécies de tigre existem hoje?",
+                        options: ["3", "5", "7", "9"],
+                        answer: 1
+                    },
+                    {
+                        question: "O que torna cada tigre único?",
+                        options: ["Cor do pelo", "Tamanho", "Padrão de listras", "Olhos"],
+                        answer: 2
+                    }
+                ],
+                mascotHistory: [
+                    "O tigrinho é o mascote do Sport Club Corinthians Paulista desde 1910.",
+                    "Foi escolhido após um jogo contra o Paulistano, onde os torcedores gritaram 'Vai, tigres!'",
+                    "O primeiro tigrinho vivo do clube se chamou 'Tigre' e morreu em 1935.",
+                    "Hoje, o mascote é representado por um personagem vestido de tigre, muito amado pelos torcedores."
+                ]
+            }),
+
+            // Simulação de comentários via WebSocket
+            connectComments: (onNewComment) => {
+                const socket = io('https://demo.piesocket.com/v3/channel_2?api_key=oCdCMcMPQpbvNjUIzqtvF1d2X2okWpDQj4AwARJuAgtjhzKxVEjQU6IdCjwm&notify_self');
+                socket.on('message', (data) => onNewComment(JSON.parse(data)));
+                return socket;
+            }
+        };
+
+        const StorageService = {
+            getTheme: () => localStorage.getItem('theme') || 'light',
+            setTheme: (theme) => localStorage.setItem('theme', theme),
+            getQuizScore: () => localStorage.getItem('quizScore') || 0,
+            setQuizScore: (score) => localStorage.setItem('quizScore', score)
+        };
+
+        // ------------------------------
+        // 2. UTILS: Animações, Validação e Helpers
+        // ------------------------------
+        const Animator = {
+            initScrollAnimations: () => {
+                const sections = document.querySelectorAll('.animate-on-scroll');
+                const observer = new IntersectionObserver((entries) => {
+                    entries.forEach(entry => {
+                        if (entry.isIntersecting) {
+                            entry.target.classList.add('section-enter-active');
+                            observer.unobserve(entry.target);
+                        }
+                    });
+                }, { threshold: 0.1 });
+
+                sections.forEach(section => {
+                    section.classList.add('section-enter');
+                    observer.observe(section);
+                });
+            },
+
+            init3DModel: (containerRef) => {
+                // Simulação de modelo 3D de tigre (usando Three.js básico)
+                if (!containerRef.current) return;
+
+                const scene = new THREE.Scene();
+                const camera = new THREE.PerspectiveCamera(75, containerRef.current.clientWidth / 400, 0.1, 1000);
+                const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+                renderer.setSize(containerRef.current.clientWidth, 400);
+                containerRef.current.appendChild(renderer.domElement);
+
+                // Criação de uma forma que representa um tigre (simplificado)
+                const geometry = new THREE.TorusKnotGeometry(10, 3, 100, 16);
+                const material = new THREE.MeshBasicMaterial({ color: 0xE67E22, wireframe: true });
+                const tigerModel = new THREE.Mesh(geometry, material);
+                scene.add(tigerModel);
+
+                camera.position.z = 30;
+
+                // Animação do modelo
+                const animate = () => {
+                    requestAnimationFrame(animate);
+                    tigerModel.rotation.x += 0.01;
+                    tigerModel.rotation.y += 0.01;
+                    renderer.render(scene, camera);
+                };
+                animate();
+
+                // Responsividade
+                const handleResize = () => {
+                    camera.aspect = containerRef.current.clientWidth / 400;
+                    camera.updateProjectionMatrix();
+                    renderer.setSize(containerRef.current.clientWidth, 400);
+                };
+                window.addEventListener('resize', handleResize);
+                return () => window.removeEventListener('resize', handleResize);
+            }
+        };
+
+        const Validator = {
+            commentForm: Zod.object({
+                name: Zod.string().min(2, 'Nome mínimo de 2 caracteres'),
+                comment: Zod.string().min(5, 'Comentário mínimo de 5 caracteres')
+            })
+        };
+
+        const Helpers = {
+            formatPopulation: (min, max) => `Entre ${min} e ${max} indivíduos`,
+            getStatusColor: (status) => {
+                switch(status) {
+                    case 'Criticamente em Perigo': return 'text-red-600 dark:text-red-400';
+                    case 'Em Perigo': return 'text-orange-600 dark:text-orange-400';
+                    case 'Pouco Preocupante': return 'text-green-600 dark:text-green-400';
+                    default: return 'text-gray-600 dark:text-gray-400';
+                }
+            }
+        };
+
+        // ------------------------------
+        // 3. COMPONENTES REUTILIZÁVEIS
+        // ------------------------------
+        const Navbar = () => {
+            const [theme, setTheme] = useState(StorageService.getTheme());
+            const [searchQuery, setSearchQuery] = useState('');
+            const [isMenuOpen, setIsMenuOpen] = useState(false);
+
+            // Aplica o tema ao carregar
+            useEffect(() => {
+                document.documentElement.classList.toggle('dark', theme === 'dark');
+                StorageService.setTheme(theme);
+            }, [theme]);
+
+            // Função de busca
+            const handleSearch = (e) => {
+                e.preventDefault();
+                if (searchQuery.trim()) {
+                    alert(`Buscando por: "${searchQuery}" no mundo do tigrinho!`);
+                    setSearchQuery('');
+                }
+            };
+
+            return h('nav', { class: 'sticky top-0 z-50 bg-tiger-white/90 dark:bg-tiger-black/90 backdrop-blur-md shadow-md transition-all duration-500' }, [
+                h('div', { class: 'container mx-auto px-4 py-3 flex justify-between items-center' }, [
+                    // Logo
+                    h('a', { href: '#home', class: 'flex items-center gap-2' }, [
+                        h('div', { class: 'w-10 h-10 rounded-full bg-tiger-orange flex items-center justify-center text-white text-xl font-bold' }, 'T'),
+                        h('h1', { class: 'text-2xl font-black text-tiger-orange dark:text-tiger-accent' }, 'TigrinhoWorld')
+                    ]),
+
+                    // Busca (desktop)
+                    h('form', { onSubmit: handleSearch, class: 'hidden md:flex items-center gap-2 flex-1 max-w-md mx-8' }, [
+                        h('input', {
+                            type: 'text',
+                            placeholder: 'Busque por curiosidades, subespécies...',
+                            value: searchQuery,
+                            onChange: (e) => setSearchQuery(e.target.value),
+                            class: 'w-full px-4 py-2 rounded-full border border-gray-300 dark:border-gray-700 bg-white dark:bg-gray-800 transition-colors'
+                        }),
+                        h('button', { type: 'submit', class: 'px-4 py-2 rounded-full bg-tiger-orange text-white hover:bg-tiger-accent transition-colors' }, [
+                            h('i', { class: 'fa fa-search' })
+                        ])
+                    ]),
+
+                    // Botões: Tema e Menu
+
